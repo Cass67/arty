@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arty - Drawing App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Top bar -->
+    <header>
+      <div class="menu-bar">
+        <span class="logo">Arty</span>
+        <nav class="menus" id="menus">
+          <div class="menu-wrap">
+            <button class="menu-item" data-menu="file">File</button>
+            <div class="menu-dropdown" id="menu-file"></div>
+          </div>
+          <div class="menu-wrap">
+            <button class="menu-item" data-menu="edit">Edit</button>
+            <div class="menu-dropdown" id="menu-edit"></div>
+          </div>
+          <div class="menu-wrap">
+            <button class="menu-item" data-menu="view">View</button>
+            <div class="menu-dropdown" id="menu-view"></div>
+          </div>
+          <div class="menu-wrap">
+            <button class="menu-item" data-menu="image">Image</button>
+            <div class="menu-dropdown" id="menu-image"></div>
+          </div>
+        </nav>
+      </div>
+      <div class="options-bar" id="optionsBar">
+        <span class="tool-name" id="toolName">Brush</span>
+        <div id="toolOptions" class="tool-options"></div>
+      </div>
+    </header>
+
+    <!-- Document tabs -->
+    <div class="tab-bar" id="tabBar"></div>
+
+    <!-- Main workspace -->
+    <main>
+      <!-- Left tools panel -->
+      <aside class="tools-panel">
+        <div id="toolButtons"></div>
+        <div class="color-swatches">
+          <div class="swatch-group">
+            <label class="swatch-label">FG</label>
+            <input type="color" id="colorPicker" value="#000000" class="fg-color" title="Foreground color">
+          </div>
+          <div class="swatch-group">
+            <label class="swatch-label">BG</label>
+            <input type="color" id="bgColorPicker" value="#ffffff" class="bg-color" title="Background color (eraser target, shape fill)">
+          </div>
+        </div>
+      </aside>
+
+      <!-- Canvas workspace -->
+      <section class="workspace" id="workspace">
+        <canvas id="display" aria-label="Drawing canvas"></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <input id="textInput" class="text-input" spellcheck="false" aria-label="Text">
+        <div id="cursorPreview" class="cursor-preview"></div>
+        <div class="status-bar" id="statusBar">Ready</div>
+      </section>
+
+      <!-- Right panels -->
+      <aside class="panels-panel">
+        <div class="panel">
+          <div class="panel-header">
+            Layers
+            <span class="panel-actions">
+              <button class="mini-btn" id="addLayerBtn" title="New layer">+</button>
+              <button class="mini-btn" id="dupLayerBtn" title="Duplicate layer">&#8862;</button>
+              <button class="mini-btn" id="delLayerBtn" title="Delete layer">&times;</button>
+            </span>
+          </div>
+          <div class="panel-content" id="layersList"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">Properties</div>
+          <div class="panel-content" id="propsContent"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">History</div>
+          <div class="panel-content history-content">
+            <div class="history-nav">
+              <button class="action-btn" id="undoBtn">Undo</button>
+              <button class="action-btn" id="redoBtn">Redo</button>
+              <span class="history-pos" id="historyPos"></span>
+            </div>
+            <div class="history-list" id="historyList"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">Navigator</div>
+          <div class="panel-content">
+            <canvas id="navCanvas" width="204" height="136"></canvas>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">Color</div>
+          <div class="panel-content">
+            <div class="prop-row"><label>H</label><input type="range" id="hSlider" min="0" max="360" value="0"><span class="val" id="hVal">0</span></div>
+            <div class="prop-row"><label>S</label><input type="range" id="sSlider" min="0" max="100" value="0"><span class="val" id="sVal">0</span></div>
+            <div class="prop-row"><label>L</label><input type="range" id="lSlider" min="0" max="100" value="0"><span class="val" id="lVal">0</span></div>
+            <div class="prop-row"><label>Hex</label><input type="text" id="hexInput" class="hex-input" value="#000000"><button class="mini-btn" id="swapColorBtn" title="Swap FG/BG (X)">&#8646;</button><button class="mini-btn" id="defaultColorBtn" title="Defaults (D)">D</button></div>
+            <div class="recent-strip" id="recentColors"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="modal" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <span id="modalTitle"></span>
+        <button class="mini-btn" id="modalCloseBtn">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer">
+        <button class="action-btn" id="modalCancelBtn">Cancel</button>
+        <button class="action-btn primary" id="modalApplyBtn">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="fileInput" accept="image/*" hidden>
+
+  <script src="script.js"></script>
+</body>
+</html>
