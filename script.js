@@ -404,6 +404,15 @@
       octx.restore();
     }
 
+    // in-progress stroke preview (accumulated on a temp canvas; the layer
+    // isn't touched until pointerup, so this is what the user sees live)
+    if (gesture && gesture.mode === "stroke") {
+      octx.save();
+      octx.globalAlpha = state.opacity;
+      octx.drawImage(gesture.temp, 0, 0);
+      octx.restore();
+    }
+
     // in-progress shape / gradient / marquee preview
     if (gesture && gesture.mode === "shape") drawShapePreview(gesture);
     if (gesture && gesture.mode === "gradient") drawGradientPreview(gesture);
@@ -656,14 +665,32 @@
     c.restore();
   }
 
-  function requestRender() {
-    if (rafId) return;
+  // rAF render loop. Gestures that only touch the overlay (shape/line/
+  // marquee/lasso/pen/transform previews, in-progress strokes, guide drags)
+  // schedule an overlay-only frame so the display composite is skipped.
+  let rafOverlayOnly = false;
+  function scheduleFrame(overlayOnly) {
+    if (rafId) {
+      rafOverlayOnly = rafOverlayOnly && overlayOnly;
+      return;
+    }
+    rafOverlayOnly = overlayOnly;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
-      composite();
+      const oo = rafOverlayOnly;
+      rafOverlayOnly = false;
+      if (!oo) {
+        composite();
+        drawNavigator();
+      }
       drawOverlay();
-      drawNavigator();
     });
+  }
+  function requestRender() {
+    scheduleFrame(false);
+  }
+  function requestOverlay() {
+    scheduleFrame(true);
   }
 
   // ===== Coordinates =====
@@ -703,7 +730,7 @@
           0,
           Math.min(state.doc.w, (ev.clientX - r.left - ox) / scale),
         );
-      requestRender();
+      requestOverlay();
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -732,13 +759,32 @@
     return s;
   }
 
+  // 56x38 thumbnail composited straight from the layers — avoids a full
+  // display composite and a PNG dataURL round-trip per history push.
+  function makeThumb() {
+    const tw = 56,
+      th = 38;
+    const t = makeCanvas(tw, th);
+    const tc = t.getContext("2d");
+    const s = Math.min(tw / state.doc.w, th / state.doc.h);
+    const ox = (tw - state.doc.w * s) / 2,
+      oy = (th - state.doc.h * s) / 2;
+    tc.fillStyle = state.bg;
+    tc.fillRect(0, 0, tw, th);
+    for (const L of state.layers) {
+      if (!L.visible) continue;
+      tc.save();
+      tc.globalAlpha = L.opacity;
+      tc.globalCompositeOperation = L.blend;
+      tc.drawImage(L.canvas, ox, oy, state.doc.w * s, state.doc.h * s);
+      tc.restore();
+    }
+    return t;
+  }
+
   function pushHistory(name) {
     if (historyIndex < history.length - 1) history.length = historyIndex + 1;
-    composite(); // ensure display is current for the thumbnail
-    const thumb = makeCanvas(56, 38);
-    const tc = thumb.getContext("2d");
-    tc.drawImage(display, 0, 0, display.width, display.height, 0, 0, 56, 38);
-    const entry = { name, thumb: thumb.toDataURL(), snap: snapshotDoc() };
+    const entry = { name, thumb: makeThumb(), snap: snapshotDoc() };
     history.push(entry);
     historyIndex = history.length - 1;
     if (history.length > MAX_HISTORY) {
@@ -969,36 +1015,71 @@
     saveTimer = setTimeout(saveNow, 1500);
   }
 
+  // Serialize one layer per tick so a save with many layers never blocks the
+  // frame for the full toDataURL cost (each 1200x800 PNG takes ~15ms+).
+  let saving = false,
+    saveAgain = false;
   function saveNow() {
+    if (saving) {
+      saveAgain = true;
+      return;
+    }
+    saving = true;
+    let payload;
     try {
       if (state.tabs.length) saveStateIntoTab(state.tabs[state.tabIndex]);
-      localStorage.setItem(
-        SAVE_KEY_V2,
-        JSON.stringify({
-          v: 2,
-          tabIndex: state.tabIndex,
-          tabSeq: state.tabSeq,
-          fg: state.fg,
-          recent: state.recent,
-          tabs: state.tabs.map((t) => ({
-            name: t.name,
-            doc: t.doc,
-            bg: t.bg,
-            active: t.active,
-            layers: t.layers.map((L) => ({
-              name: L.name,
-              opacity: L.opacity,
-              blend: L.blend,
-              visible: L.visible,
-              adjust: L.adjust || null,
-              data: L.canvas.toDataURL("image/png"),
-            })),
+      payload = {
+        v: 2,
+        tabIndex: state.tabIndex,
+        tabSeq: state.tabSeq,
+        fg: state.fg,
+        recent: state.recent,
+        tabs: state.tabs.map((t) => ({
+          name: t.name,
+          doc: t.doc,
+          bg: t.bg,
+          active: t.active,
+          layers: t.layers.map((L) => ({
+            name: L.name,
+            opacity: L.opacity,
+            blend: L.blend,
+            visible: L.visible,
+            adjust: L.adjust || null,
+            data: null,
           })),
-        }),
-      );
+        })),
+      };
     } catch (err) {
+      saving = false;
       setStatus("Autosave failed: " + err.message);
+      return;
     }
+    const queue = [];
+    payload.tabs.forEach((t, ti) =>
+      t.layers.forEach((_, li) => queue.push([ti, li])),
+    );
+    let i = 0;
+    const step = () => {
+      try {
+        if (i < queue.length) {
+          const [ti, li] = queue[i++];
+          const L = state.tabs[ti].layers[li];
+          payload.tabs[ti].layers[li].data = L.canvas.toDataURL("image/png");
+          setTimeout(step, 0);
+        } else {
+          localStorage.setItem(SAVE_KEY_V2, JSON.stringify(payload));
+          saving = false;
+          if (saveAgain) {
+            saveAgain = false;
+            saveNow();
+          }
+        }
+      } catch (err) {
+        saving = false;
+        setStatus("Autosave failed: " + err.message);
+      }
+    };
+    step();
   }
 
   async function loadTabData(t) {
@@ -1475,9 +1556,7 @@
       const c = document.createElement("canvas");
       c.width = 56;
       c.height = 38;
-      const img = new Image();
-      img.onload = () => c.getContext("2d").drawImage(img, 0, 0, 56, 38);
-      img.src = entry.thumb;
+      c.getContext("2d").drawImage(entry.thumb, 0, 0);
       const span = document.createElement("span");
       span.textContent = entry.name;
       el.append(c, span);
@@ -1816,7 +1895,7 @@
       );
     }
     g.last = { x, y, p: p.p ?? 0.5 };
-    requestRender();
+    requestOverlay();
   }
 
   function endStroke(g) {
@@ -2599,11 +2678,11 @@
       case "marquee":
       case "pen":
         gesture.end = p;
-        requestRender();
+        requestOverlay();
         break;
       case "lasso":
         gesture.pts.push(p);
-        requestRender();
+        requestOverlay();
         break;
       case "move":
         gesture.off = moveOffset = {
@@ -2614,7 +2693,7 @@
         break;
       case "transform":
         updateTransformParams(p, e);
-        requestRender();
+        requestOverlay();
         break;
     }
   });
